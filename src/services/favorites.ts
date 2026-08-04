@@ -20,14 +20,26 @@ async function gqlRequest<T>(
 ): Promise<T> {
   const email = auth.currentUser?.email;
 
-  const res = await fetch(API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(email ? { "x-user-email": email } : {}),
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(email ? { "x-user-email": email } : {}),
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch {
+    // fetch only rejects on network-level failure: server down, DNS, CORS.
+    throw new Error(
+      `Can't reach the favorites service at ${API_URL}. Is the backend running?`
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(`Favorites service returned HTTP ${res.status}.`);
+  }
 
   const json = await res.json();
   if (json.errors?.length) {
@@ -36,22 +48,29 @@ async function gqlRequest<T>(
   return json.data as T;
 }
 
+/**
+ * Throws on failure rather than returning an empty list.
+ *
+ * Swallowing the error here makes an unreachable backend indistinguishable
+ * from "you have no favorites yet" — the UI shows an empty grid and there is
+ * nothing anywhere to say the request failed. Callers must surface this.
+ */
 export async function getFavorites(): Promise<Favorite[]> {
-  try {
-    const data = await gqlRequest<{
-      myFavorites: { id: string; videoId: string; videoUrl: string; createdAt: string }[];
-    }>(`query { myFavorites { id videoId videoUrl createdAt } }`);
+  const data = await gqlRequest<{
+    myFavorites: {
+      id: string;
+      videoId: string;
+      videoUrl: string;
+      createdAt: string;
+    }[];
+  }>(`query { myFavorites { id videoId videoUrl createdAt } }`);
 
-    return data.myFavorites.map((f) => ({
-      id: f.videoId,
-      videoId: f.videoId,
-      videoUrl: f.videoUrl,
-      addedAt: f.createdAt,
-    }));
-  } catch (error) {
-    console.error("Error fetching favorites:", error);
-    return [];
-  }
+  return data.myFavorites.map((f) => ({
+    id: f.videoId,
+    videoId: f.videoId,
+    videoUrl: f.videoUrl,
+    addedAt: f.createdAt,
+  }));
 }
 
 export async function saveFavorite(

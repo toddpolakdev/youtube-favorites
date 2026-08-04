@@ -227,18 +227,18 @@ const ExitSign = styled.div<{ $side: "left" | "right" }>`
 const ScreenSlot = styled.div`
   position: relative;
   z-index: 2;
-  margin-bottom: clamp(20px, 7vh, 90px);
+  margin-bottom: clamp(16px, 5vh, 64px);
 `;
 
+/* In normal flow above the screen. Absolutely positioning this collided with
+   the top of the chassis on short viewports and clipped the title. */
 const Marquee = styled.div`
-  position: absolute;
-  top: clamp(46px, 8vh, 92px);
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
+  z-index: 2;
   text-align: center;
   pointer-events: none;
-  z-index: 2;
   max-width: min(760px, 80vw);
+  margin-bottom: clamp(8px, 2vh, 22px);
 
   h2 {
     margin: 0;
@@ -408,7 +408,13 @@ const Theater: React.FC<TheaterProps> = ({ tracks, startIndex, onClose }) => {
           mountRef={mountRef}
           playing={state.playing}
           buffering={state.buffering}
-          error={state.error}
+          error={
+            videoId
+              ? state.error
+              : `Couldn't read a YouTube video ID from this link: ${current.url}`
+          }
+          autoplayBlocked={state.autoplayBlocked}
+          onUnmute={controls.toggleMute}
           onSurfaceClick={controls.toggle}
           onSurfaceDoubleClick={toggleFullscreen}
         />

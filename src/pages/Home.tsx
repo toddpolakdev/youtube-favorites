@@ -164,8 +164,13 @@ const Form = styled.form`
     cursor: pointer;
     transition: background 0.2s ease;
 
-    &:hover {
+    &:hover:not(:disabled) {
       background: ${({ theme }) => theme.buttonHover};
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: progress;
     }
   }
 `;
@@ -175,6 +180,21 @@ const Notice = styled.p`
   font-size: 0.9rem;
   text-align: center;
   padding: 2rem 0;
+`;
+
+const Status = styled.p<{ $error: boolean }>`
+  margin: -1.25rem 0 1.75rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: ${({ $error }) => ($error ? "#ffb4b4" : "#a9e8c0")};
+  background: ${({ $error }) =>
+    $error ? "rgba(120, 30, 36, 0.18)" : "rgba(30, 120, 70, 0.16)"};
+  border: 1px solid
+    ${({ $error }) =>
+      $error ? "rgba(255, 120, 120, 0.35)" : "rgba(120, 230, 160, 0.3)"};
+  overflow-wrap: anywhere;
 `;
 
 type Video = {
@@ -195,6 +215,10 @@ const Home: React.FC<HomeProps> = ({ darkMode, setDarkMode }) => {
   const [input, setInput] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ error: boolean; text: string } | null>(
+    null
+  );
 
   const loadFavorites = async () => {
     const favs = await getFavorites();
@@ -208,25 +232,41 @@ const Home: React.FC<HomeProps> = ({ darkMode, setDarkMode }) => {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    setStatus(null);
 
     const url = input.trim();
     if (!url) return;
 
     if (!user) {
-      alert("Please sign in to save favorites.");
+      setStatus({ error: true, text: "Sign in to save favorites." });
       return;
     }
 
     const videoId = getYouTubeId(url);
     if (!videoId) {
-      alert("That doesn't look like a valid YouTube link.");
+      setStatus({
+        error: true,
+        text: "That doesn't look like a YouTube link. Paste a watch, youtu.be, shorts or embed URL.",
+      });
       return;
     }
 
-    await saveFavorite(videoId, url);
-    setInput("");
-    // Re-fetch so the list reflects what's actually persisted.
-    await loadFavorites();
+    setSaving(true);
+    try {
+      await saveFavorite(videoId, url);
+      setInput("");
+      // Re-fetch so the list reflects what's actually persisted.
+      await loadFavorites();
+      setStatus({ error: false, text: "Added to your favorites." });
+    } catch (err) {
+      // Previously this threw into the void: the click appeared to do nothing.
+      setStatus({
+        error: true,
+        text: err instanceof Error ? err.message : "Couldn't save that video.",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   useEffect(() => {
@@ -235,7 +275,20 @@ const Home: React.FC<HomeProps> = ({ darkMode, setDarkMode }) => {
       setLoading(false);
 
       if (currentUser) {
-        await loadFavorites();
+        try {
+          await loadFavorites();
+        } catch (err) {
+          // Show the real reason instead of an empty grid that looks like
+          // "you have no favorites".
+          setStatus({
+            error: true,
+            text:
+              err instanceof Error
+                ? err.message
+                : "Couldn't load your favorites.",
+          });
+          setVideos([]);
+        }
       } else {
         // Fallback to local JSON if not logged in
         setVideos(favorites);
@@ -261,15 +314,23 @@ const Home: React.FC<HomeProps> = ({ darkMode, setDarkMode }) => {
         </Header>
 
         <Form onSubmit={handleAdd}>
+          {/* Deliberately type="text": type="url" silently refuses to submit a
+              scheme-less paste like "youtube.com/watch?v=…", which the parser
+              handles fine. We validate with getYouTubeId instead. */}
           <input
-            type="url"
+            type="text"
+            inputMode="url"
             placeholder="Paste a YouTube link..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             required
           />
-          <button type="submit">Add</button>
+          <button type="submit" disabled={saving}>
+            {saving ? "Adding…" : "Add"}
+          </button>
         </Form>
+
+        {status && <Status $error={status.error}>{status.text}</Status>}
 
         {loading ? (
           <Notice>Rolling film…</Notice>

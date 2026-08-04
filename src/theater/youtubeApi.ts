@@ -48,6 +48,7 @@ export interface YTPlayer {
   getVideoData?(): YTVideoData;
   setOption?(module: string, option: string, value: unknown): void;
   getOptions?(module?: string): string[];
+  getIframe?(): HTMLIFrameElement;
   destroy(): void;
 }
 
@@ -56,6 +57,8 @@ type YTPlayerCtor = new (
   options: {
     videoId?: string;
     host?: string;
+    width?: string | number;
+    height?: string | number;
     playerVars?: Record<string, string | number>;
     events?: {
       onReady?: (e: { target: YTPlayer }) => void;
@@ -77,30 +80,62 @@ declare global {
 
 let apiPromise: Promise<YTNamespace> | null = null;
 
-/** Injects the IFrame API script once and resolves when YT.Player exists. */
+/** How long to wait for the API before declaring it dead. */
+const LOAD_TIMEOUT_MS = 12000;
+
+/**
+ * Injects the IFrame API script once and resolves when YT.Player exists.
+ *
+ * Rejects loudly on failure rather than hanging. In production this script can
+ * be blocked by a Content-Security-Policy `script-src`, an ad/tracker blocker,
+ * or a corporate proxy — none of which happen in local dev. A promise that
+ * never settles turns any of those into a permanently black screen with
+ * nothing in the console, which is the worst possible thing to debug.
+ */
 export function loadYouTubeApi(): Promise<YTNamespace> {
   if (apiPromise) return apiPromise;
 
-  apiPromise = new Promise((resolve) => {
+  const pending = new Promise<YTNamespace>((resolve, reject) => {
     if (window.YT?.Player) {
       resolve(window.YT);
       return;
     }
 
+    const timer = window.setTimeout(
+      () =>
+        reject(
+          new Error(
+            "Timed out loading the YouTube player API — check for a CSP script-src rule or a content blocker."
+          )
+        ),
+      LOAD_TIMEOUT_MS
+    );
+
     // Chain rather than clobber — another consumer may already be waiting.
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       previous?.();
+      window.clearTimeout(timer);
       resolve(window.YT as YTNamespace);
     };
 
     const tag = document.createElement("script");
     tag.src = "https://www.youtube.com/iframe_api";
     tag.async = true;
+    tag.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error("Could not load the YouTube player API (request failed)."));
+    };
     document.head.appendChild(tag);
   });
 
-  return apiPromise;
+  // Don't cache a failure forever — let the next open retry.
+  apiPromise = pending;
+  pending.catch(() => {
+    apiPromise = null;
+  });
+
+  return pending;
 }
 
 const QUALITY_LABELS: Record<string, string> = {

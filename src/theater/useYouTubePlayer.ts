@@ -24,6 +24,8 @@ export type PlayerSnapshot = {
   title: string;
   author: string;
   error: string | null;
+  /** True when the browser refused unmuted autoplay and we fell back to muted. */
+  autoplayBlocked: boolean;
 };
 
 const INITIAL: PlayerSnapshot = {
@@ -44,6 +46,7 @@ const INITIAL: PlayerSnapshot = {
   title: "",
   author: "",
   error: null,
+  autoplayBlocked: false,
 };
 
 const ERRORS: Record<number, string> = {
@@ -120,63 +123,96 @@ export function useYouTubePlayer({ videoId, onEnded, loop }: Options) {
   // Create the player once, then reuse it across video changes.
   useEffect(() => {
     let cancelled = false;
+    let autoplayProbe = 0;
 
-    loadYouTubeApi().then((YT) => {
-      if (cancelled || !mountRef.current || playerRef.current) return;
+    loadYouTubeApi().then(
+      (YT) => {
+        if (cancelled || !mountRef.current || playerRef.current) return;
 
-      playerRef.current = new YT.Player(mountRef.current, {
-        videoId: videoId ?? undefined,
-        // Privacy-enhanced host: no cookies until the user actually plays.
-        host: "https://www.youtube-nocookie.com",
-        playerVars: {
-          autoplay: 1,
-          controls: 0, // the remote is the only control surface
-          disablekb: 1, // we own the keyboard
-          modestbranding: 1,
-          rel: 0,
-          iv_load_policy: 3, // no annotation cards
-          playsinline: 1,
-          fs: 0,
-          origin: window.location.origin,
-        },
-        events: {
-          onReady: (e) => {
-            if (cancelled) return;
-            patch({ ready: true });
-            syncMeta(e.target);
+        // YT.Player REPLACES the element it is given with the <iframe>. Hand it
+        // a throwaway child so it never destroys the React-managed wrapper —
+        // otherwise the wrapper's styles vanish (the iframe renders at its
+        // default 640x360 instead of filling the glass) and React crashes on
+        // unmount trying to removeChild a node that is no longer its child.
+        const seat = document.createElement("div");
+        mountRef.current.appendChild(seat);
+
+        playerRef.current = new YT.Player(seat, {
+          videoId: videoId ?? undefined,
+          width: "100%",
+          height: "100%",
+          playerVars: {
+            autoplay: 1,
+            controls: 0, // the remote is the only control surface
+            disablekb: 1, // we own the keyboard
+            modestbranding: 1,
+            rel: 0,
+            iv_load_policy: 3, // no annotation cards
+            playsinline: 1,
+            fs: 0,
+            origin: window.location.origin,
           },
-          onStateChange: (e) => {
-            if (cancelled) return;
-            const s: YTPlayerState = e.data;
-            patch({
-              playing: s === PlayerState.PLAYING,
-              buffering: s === PlayerState.BUFFERING,
-              ended: s === PlayerState.ENDED,
-              error: null,
-            });
-
-            if (s === PlayerState.PLAYING || s === PlayerState.CUED) {
+          events: {
+            onReady: (e) => {
+              if (cancelled) return;
+              patch({ ready: true });
               syncMeta(e.target);
-            }
 
-            if (s === PlayerState.ENDED) {
-              if (loopRef.current) {
-                e.target.seekTo(0, true);
-                e.target.playVideo();
-              } else {
-                onEndedRef.current?.();
+              // Autoplay with sound is blocked on any origin the browser has
+              // no media-engagement history for. localhost accumulates that
+              // history during development, so this only ever bites in prod.
+              // If nothing started, retry muted and tell the user why.
+              autoplayProbe = window.setTimeout(() => {
+                if (cancelled) return;
+                const s = e.target.getPlayerState();
+                if (s === PlayerState.UNSTARTED || s === PlayerState.CUED) {
+                  e.target.mute();
+                  e.target.playVideo();
+                  patch({ muted: true, autoplayBlocked: true });
+                }
+              }, 1500);
+            },
+            onStateChange: (e) => {
+              if (cancelled) return;
+              const s: YTPlayerState = e.data;
+              patch({
+                playing: s === PlayerState.PLAYING,
+                buffering: s === PlayerState.BUFFERING,
+                ended: s === PlayerState.ENDED,
+                error: null,
+              });
+
+              if (s === PlayerState.PLAYING || s === PlayerState.CUED) {
+                syncMeta(e.target);
               }
-            }
+
+              if (s === PlayerState.ENDED) {
+                if (loopRef.current) {
+                  e.target.seekTo(0, true);
+                  e.target.playVideo();
+                } else {
+                  onEndedRef.current?.();
+                }
+              }
+            },
+            onPlaybackRateChange: (e) => patch({ rate: e.data }),
+            onError: (e) =>
+              patch({
+                error: ERRORS[e.data] ?? "Playback error",
+                playing: false,
+              }),
           },
-          onPlaybackRateChange: (e) => patch({ rate: e.data }),
-          onError: (e) =>
-            patch({ error: ERRORS[e.data] ?? "Playback error", playing: false }),
-        },
-      });
-    });
+        });
+      },
+      // Surface a dead API load on the screen instead of showing black forever.
+      (err: Error) => {
+        if (!cancelled) patch({ error: err.message });
+      }
+    );
 
     return () => {
       cancelled = true;
+      window.clearTimeout(autoplayProbe);
       playerRef.current?.destroy();
       playerRef.current = null;
     };
@@ -280,7 +316,11 @@ export function useYouTubePlayer({ videoId, onEnded, loop }: Options) {
           const v = Math.min(100, Math.max(0, Math.round(volume)));
           p.setVolume(v);
           if (v > 0 && p.isMuted()) p.unMute();
-          patch({ volume: v, muted: v === 0 || (v > 0 ? false : p.isMuted()) });
+          patch({
+            volume: v,
+            muted: v === 0 || (v > 0 ? false : p.isMuted()),
+            ...(v > 0 ? { autoplayBlocked: false } : {}),
+          });
         }),
       [withPlayer, patch]
     ),
@@ -289,8 +329,12 @@ export function useYouTubePlayer({ videoId, onEnded, loop }: Options) {
         withPlayer((p) => {
           const next = !p.isMuted();
           if (next) p.mute();
-          else p.unMute();
-          patch({ muted: next });
+          else {
+            p.unMute();
+            // Unmuting is a user gesture; make sure playback actually starts.
+            if (p.getPlayerState() !== PlayerState.PLAYING) p.playVideo();
+          }
+          patch({ muted: next, autoplayBlocked: false });
         }),
       [withPlayer, patch]
     ),
