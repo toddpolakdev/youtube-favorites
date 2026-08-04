@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import styled, { css, keyframes } from "styled-components";
+import { FaVolumeMute } from "react-icons/fa";
 
 /**
  * A thin-bezel flat panel rendered with real CSS 3D transforms.
@@ -16,6 +17,9 @@ type TvScreenProps = {
   playing: boolean;
   buffering: boolean;
   error: string | null;
+  /** Browser refused unmuted autoplay; we're playing silently. */
+  autoplayBlocked: boolean;
+  onUnmute: () => void;
   /** Click anywhere on the glass. */
   onSurfaceClick: () => void;
   onSurfaceDoubleClick?: () => void;
@@ -257,12 +261,43 @@ const Spinner = styled.span`
   animation: ${spin} 800ms linear infinite;
 `;
 
+/* Sits above the click layer so it can take its own click. */
+const UnmuteNote = styled.button`
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.5rem 0.95rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.9);
+
+  &:hover {
+    background: rgba(30, 34, 42, 0.92);
+  }
+`;
+
 const ErrorNote = styled.div`
+  max-width: 80%;
   padding: 0.9rem 1.4rem;
   border-radius: 8px;
   background: rgba(20, 6, 8, 0.85);
   border: 1px solid rgba(255, 120, 120, 0.35);
   color: #ffb4b4;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 `;
 
 const TvScreen: React.FC<TvScreenProps> = ({
@@ -270,6 +305,8 @@ const TvScreen: React.FC<TvScreenProps> = ({
   playing,
   buffering,
   error,
+  autoplayBlocked,
+  onUnmute,
   onSurfaceClick,
   onSurfaceDoubleClick,
 }) => {
@@ -319,6 +356,12 @@ const TvScreen: React.FC<TvScreenProps> = ({
               <Status>
                 {error ? <ErrorNote>{error}</ErrorNote> : <Spinner />}
               </Status>
+            )}
+            {autoplayBlocked && !error && (
+              <UnmuteNote onClick={onUnmute}>
+                <FaVolumeMute aria-hidden /> Muted by your browser — click for
+                sound
+              </UnmuteNote>
             )}
           </Glass>
           <Chin>

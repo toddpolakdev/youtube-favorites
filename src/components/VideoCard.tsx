@@ -129,28 +129,42 @@ const VideoCard: React.FC<VideoCardProps> = ({
   videoId,
   videoUrl,
   onClick,
+  canFavorite,
 }) => {
-  const user = auth.currentUser;
+  // auth.currentUser doesn't re-render on sign-in, so gate on the reactive
+  // canFavorite prop and use currentUser only for the initial lookup.
+  const user = canFavorite ? auth.currentUser : null;
   const [favorite, setFavorite] = useState(false);
 
   useEffect(() => {
-    if (user) {
-      isFavorite(videoId).then((exists: boolean) => setFavorite(exists));
+    if (!user) {
+      setFavorite(false);
+      return;
     }
+    let active = true;
+    isFavorite(videoId)
+      .then((exists: boolean) => {
+        if (active) setFavorite(exists);
+      })
+      // The backend being down shouldn't spray unhandled rejections from
+      // every card; the grid just shows an un-starred state.
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [user, videoId]);
 
   const toggleFavorite = async () => {
-    if (!user) {
-      alert("Please sign in to save favorites.");
-      return;
-    }
+    if (!user) return;
 
-    if (favorite) {
-      await removeFavorite(videoId);
-      setFavorite(false);
-    } else {
-      await saveFavorite(videoId, videoUrl);
-      setFavorite(true);
+    // Optimistic, then reconciled — a failed write must not leave the star lying.
+    const next = !favorite;
+    setFavorite(next);
+    try {
+      if (next) await saveFavorite(videoId, videoUrl);
+      else await removeFavorite(videoId);
+    } catch {
+      setFavorite(!next);
     }
   };
 
@@ -164,12 +178,16 @@ const VideoCard: React.FC<VideoCardProps> = ({
       </Poster>
       <Body>
         <Title>{title}</Title>
-        <IconButton
-          onClick={toggleFavorite}
-          aria-label={favorite ? "Remove favorite" : "Add favorite"}
-        >
-          {favorite ? <FaStar color="gold" /> : <FaRegStar />}
-        </IconButton>
+        {/* Hidden when signed out — the button previously rendered but could
+            only ever pop an alert. */}
+        {canFavorite && (
+          <IconButton
+            onClick={toggleFavorite}
+            aria-label={favorite ? "Remove favorite" : "Add favorite"}
+          >
+            {favorite ? <FaStar color="gold" /> : <FaRegStar />}
+          </IconButton>
+        )}
       </Body>
     </Card>
   );
