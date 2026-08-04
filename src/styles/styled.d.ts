@@ -8,5 +8,12 @@ declare module "styled-components" {
     text: string;
     buttonBg: string;
     buttonHover: string;
+    /* cinema palette */
+    muted: string;
+    border: string;
+    accent: string;
+    accentSoft: string;
+    velvet: string;
+    glow: string;
   }
 }
