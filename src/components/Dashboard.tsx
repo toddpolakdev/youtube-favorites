@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import styled from "styled-components";
 import VideoGrid from "../components/VideoGrid";
-import VideoModal from "../components/VideoModal";
+import Theater from "../theater/Theater";
 import LogoutButton from "../components/LogoutButton";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "../firebase";
@@ -50,7 +50,7 @@ type Video = {
 const Dashboard: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [videos, setVideos] = useState<Video[]>([]);
-  const [activeVideo, setActiveVideo] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -90,13 +90,17 @@ const Dashboard: React.FC = () => {
         </Header>
 
         {videos.length > 0 ? (
-          <VideoGrid videos={videos} onSelect={(url) => setActiveVideo(url)} />
+          <VideoGrid videos={videos} onSelect={setActiveIndex} canFavorite />
         ) : (
           <p>No saved videos yet. Add some from the homepage!</p>
         )}
 
-        {activeVideo && (
-          <VideoModal url={activeVideo} onClose={() => setActiveVideo(null)} />
+        {activeIndex !== null && videos[activeIndex] && (
+          <Theater
+            tracks={videos}
+            startIndex={activeIndex}
+            onClose={() => setActiveIndex(null)}
+          />
         )}
       </Container>
     </Wrapper>

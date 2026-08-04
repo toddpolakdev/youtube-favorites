@@ -10,23 +10,15 @@ type Video = {
 
 type VideoGridProps = {
   videos: Video[];
-  onSelect: (url: string) => void;
+  /** Receives the index so the theater can page through the whole list. */
+  onSelect: (index: number) => void;
   canFavorite?: boolean;
 };
 
 const Grid = styled.div`
   display: grid;
   gap: 1.5rem;
-  justify-content: center;
-  grid-template-columns: 1fr;
-
-  @media (min-width: 600px) {
-    grid-template-columns: repeat(2, 220px);
-  }
-
-  @media (min-width: 900px) {
-    grid-template-columns: repeat(3, 220px);
-  }
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
 `;
 
 const VideoGrid: React.FC<VideoGridProps> = ({
@@ -36,13 +28,13 @@ const VideoGrid: React.FC<VideoGridProps> = ({
 }) => {
   return (
     <Grid>
-      {videos.map((video) => (
+      {videos.map((video, index) => (
         <VideoCard
           key={video.id}
           videoId={video.id}
           title={video.title}
           videoUrl={video.url}
-          onClick={() => onSelect(video.url)}
+          onClick={() => onSelect(index)}
           canFavorite={canFavorite}
         />
       ))}

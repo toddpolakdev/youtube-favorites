@@ -7,7 +7,7 @@ import {
   isFavorite,
 } from "../services/favorites";
 import { auth } from "../firebase";
-import { FaRegStar, FaStar } from "react-icons/fa";
+import { FaRegStar, FaStar, FaPlay } from "react-icons/fa";
 
 type VideoCardProps = {
   title: string;
@@ -17,51 +17,110 @@ type VideoCardProps = {
   canFavorite: boolean;
 };
 
-const Card = styled.div`
-  width: 220px;
-  background: ${({ theme }) => theme.cardBg};
-  border-radius: 12px;
+/* A card in the lobby: a poster you can walk up to. */
+const Card = styled.article`
+  position: relative;
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0px 4px 8px rgba(0, 0, 0, 0.15);
-  transition: transform 0.2s ease-in-out;
-  cursor: pointer;
+  background: ${({ theme }) => theme.cardBg};
+  border: 1px solid ${({ theme }) => theme.border};
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.7);
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
 
   &:hover {
-    transform: translateY(-4px);
+    transform: translateY(-6px);
+    border-color: ${({ theme }) => theme.accent};
+    box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.8);
   }
 `;
 
-const Thumbnail = styled.img`
-  width: 100%;
-  height: 140px;
-  object-fit: cover;
+const Poster = styled.button`
   display: block;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: #000;
+  aspect-ratio: 16 / 9;
   cursor: pointer;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.4s ease, filter 0.3s ease;
+  }
+
+  &:hover img {
+    transform: scale(1.06);
+    filter: brightness(0.72);
+  }
+
+  &:hover > span {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+`;
+
+/* Play badge that surfaces on hover. */
+const PlayBadge = styled.span`
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.9rem;
+  background: rgba(20, 20, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.85);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  pointer-events: none;
+`;
+
+const Body = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem 0.85rem;
 `;
 
 const Title = styled.h3`
-  padding: 0.75rem;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.35;
   color: ${({ theme }) => theme.text};
-  text-align: left;
-`;
-
-const Actions = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  padding: 0.5rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 `;
 
 const IconButton = styled.button`
+  flex-shrink: 0;
   background: none;
   border: none;
   cursor: pointer;
-  color: ${({ theme }) => theme.text};
-  font-size: 1.25rem;
+  color: ${({ theme }) => theme.muted};
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 2px;
+  transition: color 0.2s ease, transform 0.15s ease;
 
   &:hover {
-    color: gold;
+    color: ${({ theme }) => theme.accent};
+    transform: scale(1.15);
   }
 `;
 
@@ -97,13 +156,21 @@ const VideoCard: React.FC<VideoCardProps> = ({
 
   return (
     <Card>
-      <Thumbnail src={getThumbnail(videoUrl)} alt={title} onClick={onClick} />
-      <Title>{title}</Title>
-      <Actions>
-        <IconButton onClick={toggleFavorite}>
+      <Poster onClick={onClick} aria-label={`Play ${title}`}>
+        <img src={getThumbnail(videoUrl)} alt="" loading="lazy" />
+        <PlayBadge>
+          <FaPlay />
+        </PlayBadge>
+      </Poster>
+      <Body>
+        <Title>{title}</Title>
+        <IconButton
+          onClick={toggleFavorite}
+          aria-label={favorite ? "Remove favorite" : "Add favorite"}
+        >
           {favorite ? <FaStar color="gold" /> : <FaRegStar />}
         </IconButton>
-      </Actions>
+      </Body>
     </Card>
   );
 };

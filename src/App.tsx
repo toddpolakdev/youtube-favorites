@@ -5,7 +5,8 @@ import { lightTheme, darkTheme } from "./theme";
 import Home from "./pages/Home";
 
 function App() {
-  const [darkMode, setDarkMode] = useState(false);
+  // Lights down by default — it's a cinema.
+  const [darkMode, setDarkMode] = useState(true);
   return (
     <ThemeProvider theme={darkMode ? darkTheme : lightTheme}>
       <GlobalStyle />
